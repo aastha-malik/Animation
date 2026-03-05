@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Google Antigravity — Particles (Light Theme)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #fff; overflow: hidden; width: 100vw; height: 100vh; }
+  #container { width: 100%; height: 100%; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="container"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ─── Simplex Noise GLSL (extracted from source: Soe) ───
+const noiseGLSL = `
+  vec3 permute(vec3 x) { return mod(((x*34.0)+1.0)*x, 289.0); }
+  vec4 permute(vec4 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
+  float permute(float x){ return floor(mod(((x*34.0)+1.0)*x, 289.0)); }
+  vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+  float taylorInvSqrt(float r){ return 1.79284291400159 - 0.85373472095314 * r; }
+
+  float snoise(vec2 v){
+    const vec4 C = vec4(0.211324865405187, 0.366025403784439,
+            -0.577350269189626, 0.024390243902439);
+    vec2 i  = floor(v + dot(v, C.yy) );
+    vec2 x0 = v -   i + dot(i, C.xx);
+    vec2 i1;
+    i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec4 x12 = x0.xyxy + C.xxzz;
+    x12.xy -= i1;
+    i = mod(i, 289.0);
+    vec3 p = permute( permute( i.y + vec3(0.0, i1.y, 1.0 ))
+    + i.x + vec3(0.0, i1.x, 1.0 ));
+    vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy),
+      dot(x12.zw,x12.zw)), 0.0);
+    m = m*m ;
+    m = m*m ;
+    vec3 x = 2.0 * fract(p * C.www) - 1.0;
+    vec3 h = abs(x) - 0.5;
+    vec3 ox = floor(x + 0.5);
+    vec3 a0 = x - ox;
+    m *= 1.79284291400159 - 0.85373472095314 * ( a0*a0 + h*h );
+    vec3 g;
+    g.x  = a0.x  * x0.x  + h.x  * x0.y;
+    g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+    return 130.0 * dot(m, g);
+  }
+
+  float snoise(vec3 v){
+    const vec2  C = vec2(1.0/6.0, 1.0/3.0) ;
+    const vec4  D = vec4(0.0, 0.5, 1.0, 2.0);
+    vec3 i  = floor(v + dot(v, C.yyy) );
+    vec3 x0 =   v - i + dot(i, C.xxx) ;
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min( g.xyz, l.zxy );
+    vec3 i2 = max( g.xyz, l.zxy );
+    vec3 x1 = x0 - i1 + 1.0 * C.xxx;
+    vec3 x2 = x0 - i2 + 2.0 * C.xxx;
+    vec3 x3 = x0 - 1. + 3.0 * C.xxx;
+    i = mod(i, 289.0 );
+    vec4 p = permute( permute( permute(
+              i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
+            + i.y + vec4(0.0, i1.y, i2.y, 1.0 ))
+            + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
+    float n_ = 1.0/7.0;
+    vec3  ns = n_ * D.wyz - D.xzx;
+    vec4 j = p - 49.0 * floor(p * ns.z *ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_ );
+    vec4 x = x_ *ns.x + ns.yyyy;
+    vec4 y = y_ *ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4( x.xy, y.xy );
+    vec4 b1 = vec4( x.zw, y.zw );
+    vec4 s0 = floor(b0)*2.0 + 1.0;
+    vec4 s1 = floor(b1)*2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy ;
+    vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww ;
+    vec3 p0 = vec3(a0.xy,h.x);
+    vec3 p1 = vec3(a0.zw,h.y);
+    vec3 p2 = vec3(a1.xy,h.z);
+    vec3 p3 = vec3(a1.zw,h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
+    p0 *= norm.x;
+    p1 *= norm.y;
+    p2 *= norm.z;
+    p3 *= norm.w;
+    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1),
+                                  dot(p2,x2), dot(p3,x3) ) );
+  }
+`;
+
+// ─── Poisson Disk Sampling ───
+function poissonDiskSample(width, height, minDist, maxDist, tries = 20) {
+  const cellSize = minDist / Math.SQRT2;
+  const gridW = Math.ceil(width / cellSize);
+  const gridH = Math.ceil(height / cellSize);
+  const grid = new Int32Array(gridW * gridH).fill(-1);
+  const points = [];
+  const active = [];
+
+  function gridIndex(x, y) {
+    return Math.floor(x / cellSize) + Math.floor(y / cellSize) * gridW;
+  }
+  function addPoint(p) {
+    const i = points.length;
+    points.push(p);
+    active.push(i);
+    grid[gridIndex(p[0], p[1])] = i;
+    return i;
+  }
+  function inNeighbourhood(p) {
+    const gx = Math.floor(p[0] / cellSize);
+    const gy = Math.floor(p[1] / cellSize);
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = gx + dx, ny = gy + dy;
+        if (nx < 0 || nx >= gridW || ny < 0 || ny >= gridH) continue;
+        const idx = grid[nx + ny * gridW];
+        if (idx !== -1) {
+          const ex = points[idx][0] - p[0], ey = points[idx][1] - p[1];
+          if (ex * ex + ey * ey < minDist * minDist) return true;
+        }
+      }
+    }
+    return false;
+  }
+  addPoint([width * Math.random(), height * Math.random()]);
+  while (active.length > 0) {
+    const ri = Math.floor(Math.random() * active.length);
+    const base = points[active[ri]];
+    let found = false;
+    for (let t = 0; t < tries; t++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = minDist + Math.random() * (maxDist - minDist);
+      const np = [base[0] + Math.cos(angle) * dist, base[1] + Math.sin(angle) * dist];
+      if (np[0] >= 0 && np[0] < width && np[1] >= 0 && np[1] < height && !inNeighbourhood(np)) {
+        addPoint(np);
+        found = true;
+        break;
+      }
+    }
+    if (!found) active.splice(ri, 1);
+  }
+  return points;
+}
+
+// ─── 1D Noise class (from source: JA / Rb) ───
+class Noise1D {
+  constructor() {
+    this.MAX_VERTICES = 256;
+    this.MAX_VERTICES_MASK = this.MAX_VERTICES - 1;
+    this.amplitude = 1;
+    this.scale = 1;
+    this.r = [];
+    for (let i = 0; i < this.MAX_VERTICES; ++i) this.r.push(Math.random());
+  }
+  getVal(x) {
+    const t = x * this.scale;
+    const i = Math.floor(t);
+    const f = t - i;
+    const s = f * f * (3 - 2 * f);
+    const a = i % this.MAX_VERTICES_MASK;
+    const b = (a + 1) % this.MAX_VERTICES_MASK;
+    return (this.r[a] * (1 - s) + this.r[b] * s) * this.amplitude;
+  }
+}
+
+// ─── Linear map (from source: t7) ───
+const linearMap = (x, a, b, c, d) => ((x - a) * (d - c)) / (b - a) + c;
+
+// ─── Config (from source: second scene class — the interactive landing page) ───
+const DENSITY = 200;
+const SIZE = 256;
+const LENGTH = SIZE * SIZE;
+const CAMERA_ZOOM = 3.1;
+const PARTICLES_SCALE = 1;
+const RING_WIDTH = 0.107;
+const RING_WIDTH2 = 0.05;
+const RING_DISPLACEMENT = 0.15;
+
+// Light theme colors (from source line 56628-56630)
+const colorControls = {
+  color1: '#2c64ed',
+  color2: '#f84242',
+  color3: '#ffcf03'
+};
+const COLOR_SCHEME = 1; // 1 = light
+
+// ─── Setup ───
+const container = document.getElementById('container');
+const canvas = document.createElement('canvas');
+container.appendChild(canvas);
+canvas.width = container.offsetWidth;
+canvas.height = container.offsetHeight;
+
+const pixelRatio = window.devicePixelRatio;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: true,
+  stencil: false,
+  precision: 'highp'
+});
+renderer.extensions.get('EXT_color_buffer_float');
+renderer.setSize(canvas.width, canvas.height);
+renderer.setPixelRatio(pixelRatio);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+
+const camera = new THREE.PerspectiveCamera(40, canvas.width / canvas.height, 0.1, 1000);
+camera.position.z = CAMERA_ZOOM;
+
+// Raycast plane (from source: 12.5x12.5, invisible, DoubleSide)
+const raycastPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(12.5, 12.5),
+  new THREE.MeshBasicMaterial({ color: 0xff0000, visible: false, side: THREE.DoubleSide })
+);
+scene.add(raycastPlane);
+
+// ─── Generate particle positions ───
+const minDist = linearMap(DENSITY, 0, 300, 10, 2);
+const maxDist = linearMap(DENSITY, 0, 300, 11, 3);
+const rawPoints = poissonDiskSample(500, 500, minDist, maxDist, 20);
+const pointsData = [];
+for (const p of rawPoints) pointsData.push(p[0] - 250, p[1] - 250);
+const count = pointsData.length / 2;
+
+// ─── Data texture ───
+function createDataTexture() {
+  const arr = new Float32Array(LENGTH * 4);
+  const n = Math.min(count, LENGTH);
+  for (let i = 0; i < n; i++) {
+    arr[i * 4 + 0] = pointsData[i * 2 + 0] * (1 / 250);
+    arr[i * 4 + 1] = pointsData[i * 2 + 1] * (1 / 250);
+  }
+  const tex = new THREE.DataTexture(arr, SIZE, SIZE, THREE.RGBAFormat, THREE.FloatType);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const posTex = createDataTexture();
+
+function createRT() {
+  return new THREE.WebGLRenderTarget(SIZE, SIZE, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    format: THREE.RGBAFormat,
+    type: THREE.FloatType,
+    depthBuffer: false,
+    stencilBuffer: false
+  });
+}
+
+let rt1 = createRT();
+let rt2 = createRT();
+renderer.setRenderTarget(rt1); renderer.setClearColor(0, 0); renderer.clear();
+renderer.setRenderTarget(rt2); renderer.setClearColor(0, 0); renderer.clear();
+renderer.setRenderTarget(null);
+
+// ─── GPU Simulation (exact fragment shader from iI class) ───
+const simScene = new THREE.Scene();
+const simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+const simMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uPosition:         { value: posTex },
+    uPosRefs:          { value: posTex },
+    uRingPos:          { value: new THREE.Vector2(0, 0) },
+    uRingRadius:       { value: 0.2 },
+    uDeltaTime:        { value: 0 },
+    uRingWidth:        { value: RING_WIDTH },
+    uRingWidth2:       { value: RING_WIDTH2 },
+    uRingDisplacement: { value: RING_DISPLACEMENT },
+    uTime:             { value: 0 }
+  },
+  vertexShader: `void main() { gl_Position = vec4(position, 1.0); }`,
+  fragmentShader: `
+    precision highp float;
+    uniform sampler2D uPosition;
+    uniform sampler2D uPosRefs;
+    uniform vec2 uRingPos;
+    uniform float uTime;
+    uniform float uDeltaTime;
+    uniform float uRingRadius;
+    uniform float uRingWidth;
+    uniform float uRingWidth2;
+    uniform float uRingDisplacement;
+
+    ${noiseGLSL}
+
+    void main() {
+      vec2 simTexCoords = gl_FragCoord.xy / vec2(${SIZE.toFixed(1)}, ${SIZE.toFixed(1)});
+      vec4 pFrame = texture2D(uPosition, simTexCoords);
+
+      float scale = pFrame.z;
+      float velocity = pFrame.w;
+      vec2 refPos = texture2D(uPosRefs, simTexCoords).xy;
+
+      float time = uTime * .5;
+      vec2 curentPos = refPos;
+      vec2 pos = pFrame.xy;
+      pos *= .8;
+
+      float dist = distance(curentPos.xy, uRingPos);
+      float noise0 = snoise(vec3(curentPos.xy * .2 + vec2(18.4924, 72.9744), time * 0.5));
+      float dist1 = distance(curentPos.xy + (noise0 * .005), uRingPos);
+
+      float t = smoothstep(uRingRadius - (uRingWidth * 2.), uRingRadius, dist) - smoothstep(uRingRadius, uRingRadius + uRingWidth, dist1);
+      float t2 = smoothstep(uRingRadius - (uRingWidth2 * 2.), uRingRadius, dist) - smoothstep(uRingRadius, uRingRadius + uRingWidth2, dist1);
+      float t3 = smoothstep(uRingRadius + uRingWidth2, uRingRadius, dist);
+
+      t = pow(t, 2.);
+      t2 = pow(t2, 3.);
+
+      t += t2 * 3.;
+      t += t3 * .4;
+      t += snoise(vec3(curentPos.xy * 30. + vec2(11.4924, 12.9744), time * 0.5)) * t3 * .5;
+
+      float nS = snoise(vec3(curentPos.xy * 2. + vec2(18.4924, 72.9744), time * 0.5));
+      t += pow((nS + 1.5) * .5, 2.) * .6;
+
+      // Mid scale noise
+      float noise1 = snoise(vec3(curentPos.xy * 4. + vec2(88.494, 32.4397), time * 0.35));
+      float noise2 = snoise(vec3(curentPos.xy * 4. + vec2(50.904, 120.947), time * 0.35));
+
+      // Close scale noise
+      float noise3 = snoise(vec3(curentPos.xy * 20. + vec2(18.4924, 72.9744), time * .5));
+      float noise4 = snoise(vec3(curentPos.xy * 20. + vec2(50.904, 120.947), time * .5));
+
+      vec2 disp = vec2(noise1, noise2) * .03;
+      disp += vec2(noise3, noise4) * .005;
+
+      // Sin wave
+      disp.x += sin((refPos.x * 20.) + (time * 4.)) * .02 * clamp(dist, 0., 1.);
+      disp.y += cos((refPos.y * 20.) + (time * 3.)) * .02 * clamp(dist, 0., 1.);
+
+      pos -= (uRingPos - (curentPos + disp)) * pow(t2, .75) * uRingDisplacement;
+
+      // Scale
+      float scaleDiff = t - scale;
+      scaleDiff *= .2;
+      scale += scaleDiff;
+
+      // Final position
+      vec2 finalPos = curentPos + disp + (pos * .25);
+
+      velocity *= .5;
+      velocity += scale * .25;
+
+      gl_FragColor = vec4(finalPos, scale, velocity);
+    }
+  `
+});
+
+simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), simMaterial));
+
+// ─── Render particles (exact shaders from iI class) ───
+const particleScale = renderer.domElement.width / pixelRatio / 2000 * PARTICLES_SCALE;
+
+const geo = new THREE.BufferGeometry();
+const uvs = new Float32Array(count * 2);
+const positions = new Float32Array(count * 3);
+const seeds = new Float32Array(count * 4);
+
+for (let i = 0; i < count; i++) {
+  uvs[i * 2]     = (i % SIZE) / SIZE;
+  uvs[i * 2 + 1] = Math.floor(i / SIZE) / SIZE;
+}
+for (let i = 0; i < count; i++) {
+  seeds[i * 4] = Math.random();
+  seeds[i * 4 + 1] = Math.random();
+  seeds[i * 4 + 2] = Math.random();
+  seeds[i * 4 + 3] = Math.random();
+}
+
+geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+geo.setAttribute('seeds', new THREE.BufferAttribute(seeds, 4));
+
+const renderMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uPosition:      { value: posTex },
+    uTime:          { value: 0 },
+    uColor1:        { value: new THREE.Color(colorControls.color1) },
+    uColor2:        { value: new THREE.Color(colorControls.color2) },
+    uColor3:        { value: new THREE.Color(colorControls.color3) },
+    uAlpha:         { value: 1 },
+    uRingPos:       { value: new THREE.Vector2(0, 0) },
+    uRez:           { value: new THREE.Vector2(renderer.domElement.width, renderer.domElement.height) },
+    uParticleScale: { value: particleScale },
+    uPixelRatio:    { value: pixelRatio },
+    uColorScheme:   { value: COLOR_SCHEME }
+  },
+  vertexShader: `
+    precision highp float;
+    attribute vec4 seeds;
+    uniform sampler2D uPosition;
+    uniform float uTime;
+    uniform float uParticleScale;
+    uniform float uPixelRatio;
+    uniform int uColorScheme;
+
+    varying vec4 vSeeds;
+    varying float vVelocity;
+    varying vec2 vLocalPos;
+    varying vec2 vScreenPos;
+    varying float vScale;
+
+    void main() {
+      vec4 pos = texture2D(uPosition, uv);
+      vSeeds = seeds;
+      vVelocity = pos.w;
+      vScale = pos.z;
+      vLocalPos = pos.xy;
+      vec4 viewSpace = modelViewMatrix * vec4(vec3(pos.xy, 0.), 1.0);
+      gl_Position = projectionMatrix * viewSpace;
+      vScreenPos = gl_Position.xy;
+      gl_PointSize = ((vScale * 7.) * (uPixelRatio * 0.5) * uParticleScale);
+    }
+  `,
+  fragmentShader: `
+    precision highp float;
+    varying vec4 vSeeds;
+    varying vec2 vScreenPos;
+    varying vec2 vLocalPos;
+    varying float vScale;
+    varying float vVelocity;
+
+    uniform vec3 uColor1;
+    uniform vec3 uColor2;
+    uniform vec3 uColor3;
+    uniform vec2 uRingPos;
+    uniform vec2 uRez;
+    uniform float uAlpha;
+    uniform float uTime;
+    uniform int uColorScheme;
+
+    ${noiseGLSL}
+
+    #define PI 3.1415926535897932384626433832795
+
+    float sdRoundBox( in vec2 p, in vec2 b, in vec4 r ) {
+      r.xy = (p.x>0.0)?r.xy : r.zw;
+      r.x  = (p.y>0.0)?r.x  : r.y;
+      vec2 q = abs(p)-b+r.x;
+      return min(max(q.x,q.y),0.0) + length(max(q,0.0)) - r.x;
+    }
+
+    vec2 rotate(vec2 v, float a) {
+      float s = sin(a);
+      float c = cos(a);
+      return mat2(c, s, -s, c) * v;
+    }
+
+    void main() {
+      float uBorderSize = 0.2;
+      float ratio = uRez.x / uRez.y;
+
+      // Noise for angle and color
+      float noiseAngle = snoise(vec3(vLocalPos * 10. + vec2(18.4924, 72.9744), uTime * .85));
+      float noiseColor = snoise(vec3(vLocalPos * 2. + vec2(74.664, 91.556), uTime * .5));
+      noiseColor = (noiseColor + 1.) * .5;
+
+      float angle = atan(vLocalPos.y - uRingPos.y, vLocalPos.x - uRingPos.x);
+
+      vec2 uv = gl_PointCoord.xy;
+      uv -= vec2(0.5);
+      uv.y *= -1.;
+      uv = rotate(uv, -angle + (noiseAngle * .5));
+
+      vec2 tuv = vScreenPos;
+      tuv = rotate(tuv, uTime * 1.);
+      tuv.y *= 1./ratio;
+      tuv += .5;
+
+      float h = 0.8;
+      float progress = smoothstep(0., .75, pow(noiseColor, 2.));
+      vec3 col = mix(mix(uColor1, uColor2, progress/h), mix(uColor2, uColor3, (progress - h)/(1.0 - h)), step(h, progress));
+      vec3 color = col;
+
+      float dist = sqrt(dot(uv, uv));
+      float dr = .5;
+      float t = smoothstep(dr+(uBorderSize + .0001), dr-uBorderSize, dist);
+      t = clamp(t, 0., 1.);
+
+      float rounded = sdRoundBox(uv, vec2(0.5, 0.2), vec4(.25));
+      rounded = smoothstep(.1, 0., rounded);
+
+      float a = uAlpha * rounded * smoothstep(0.1, 0.2, vScale);
+
+      if(a < 0.01) discard;
+
+      color = clamp(color, 0., 1.);
+      color = mix(color, color * clamp(vVelocity, 0., 1.), float(uColorScheme));
+
+      gl_FragColor = vec4(color, clamp(a, 0., 1.));
+
+      #ifdef SRGB_TRANSFER
+        gl_FragColor = sRGBTransferOETF( gl_FragColor );
+      #endif
+    }
+  `,
+  transparent: true,
+  depthTest: false,
+  depthWrite: false
+});
+
+// NOTE: scale (5, 5, 5) — no Y flip in this version (source confirmed)
+const mesh = new THREE.Points(geo, renderMaterial);
+mesh.position.set(0, 0, 0);
+mesh.scale.set(5, 5, 5);
+scene.add(mesh);
+
+// ─── Mouse / state ───
+const cursor = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+const mouseNDC = new THREE.Vector2();
+const ringPos = new THREE.Vector2(0, 0);
+const cursorPos = new THREE.Vector2(0, 0);
+const intersectionPoint = new THREE.Vector3();
+const raycaster = new THREE.Raycaster();
+const noise1D = new Noise1D();
+let mouseIsOver = false;
+let isIntersecting = false;
+let skipFrame = false;
+let everRendered = false;
+let time = 0;
+
+window.addEventListener('mousemove', e => {
+  cursor.x = e.clientX;
+  cursor.y = e.clientY;
+});
+
+// ─── Clock ───
+const clock = new THREE.Clock();
+let lastTime = 0;
+
+// ─── Resize ───
+function onResize() {
+  canvas.width = container.offsetWidth;
+  canvas.height = container.offsetHeight;
+  renderer.setSize(canvas.width, canvas.height);
+  camera.aspect = canvas.width / canvas.height;
+  camera.updateProjectionMatrix();
+  renderMaterial.uniforms.uRez.value.set(renderer.domElement.width, renderer.domElement.height);
+  renderMaterial.uniforms.uPixelRatio.value = pixelRatio;
+}
+window.addEventListener('resize', onResize);
+
+// ─── Render loop ───
+function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = clock.getElapsedTime() - lastTime;
+  lastTime = clock.getElapsedTime();
+  time += dt;
+
+  // Mouse → NDC (from source preRender)
+  const rect = canvas.getBoundingClientRect();
+  const sw = window.innerWidth;
+  const sh = window.innerHeight;
+  let mx = (cursor.x - rect.left) * (sw / rect.width);
+  let my = (cursor.y - rect.top) * (sh / rect.height);
+  mouseNDC.x = mx / sw * 2 - 1;
+  mouseNDC.y = -(my / sh) * 2 + 1;
+  mouseIsOver = mouseNDC.x >= -1 && mouseNDC.x <= 1 && mouseNDC.y >= -1 && mouseNDC.y <= 1;
+
+  // Raycast (every other frame, from source)
+  skipFrame = !skipFrame;
+  if (!skipFrame) {
+    raycaster.setFromCamera(mouseNDC, camera);
+    const hits = raycaster.intersectObject(raycastPlane);
+    if (hits.length > 0 && mouseIsOver) {
+      intersectionPoint.copy(hits[0].point);
+      isIntersecting = true;
+    } else {
+      isIntersecting = false;
+    }
+  }
+
+  // ─── Ring position with autonomous wandering (exact from source iI.update) ───
+  const noiseX = (noise1D.getVal(time * 0.66 + 94.234) - 0.5) * 2;
+  const noiseY = (noise1D.getVal(time * 0.75 + 21.028) - 0.5) * 2;
+
+  if (isIntersecting) {
+    cursorPos.set(
+      intersectionPoint.x * 0.175 + noiseX * 0.1,
+      intersectionPoint.y * 0.175 + noiseY * 0.1
+    );
+    ringPos.set(
+      ringPos.x + (cursorPos.x - ringPos.x) * 0.02,
+      ringPos.y + (cursorPos.y - ringPos.y) * 0.02
+    );
+  } else {
+    cursorPos.set(noiseX * 0.2, noiseY * 0.1);
+    ringPos.set(
+      ringPos.x + (cursorPos.x - ringPos.x) * 0.01,
+      ringPos.y + (cursorPos.y - ringPos.y) * 0.01
+    );
+  }
+
+  const pScale = renderer.domElement.width / pixelRatio / 2000 * PARTICLES_SCALE;
+
+  // Simulation uniforms
+  simMaterial.uniforms.uPosition.value = everRendered ? rt1.texture : posTex;
+  simMaterial.uniforms.uTime.value = clock.getElapsedTime();
+  simMaterial.uniforms.uDeltaTime.value = dt;
+  simMaterial.uniforms.uRingRadius.value = 0.175 + Math.sin(time * 1) * 0.03 + Math.cos(time * 3) * 0.02;
+  simMaterial.uniforms.uRingPos.value = ringPos;
+  simMaterial.uniforms.uRingWidth.value = RING_WIDTH;
+  simMaterial.uniforms.uRingWidth2.value = RING_WIDTH2;
+  simMaterial.uniforms.uRingDisplacement.value = RING_DISPLACEMENT;
+
+  // Run sim
+  renderer.setRenderTarget(rt2);
+  renderer.render(simScene, simCamera);
+  renderer.setRenderTarget(null);
+
+  // Render uniforms
+  renderMaterial.uniforms.uPosition.value = everRendered ? rt2.texture : posTex;
+  renderMaterial.uniforms.uTime.value = clock.getElapsedTime();
+  renderMaterial.uniforms.uRingPos.value = ringPos;
+  renderMaterial.uniforms.uParticleScale.value = pScale;
+
+  // Render
+  renderer.autoClear = false;
+  renderer.clear();
+  renderer.render(scene, camera);
+
+  // Ping-pong swap
+  const tmp = rt1; rt1 = rt2; rt2 = tmp;
+  everRendered = true;
+}
+
+animate();
+</script>
+</body>
+</html>
